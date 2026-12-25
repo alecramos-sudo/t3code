@@ -14,6 +14,7 @@ export function ThreadSearchRecents(props: {
   /** In the sidebar it takes the drawer's gutter and muted colour, like the rows it replaces. */
   readonly sidebarPane: boolean;
   readonly onSelect: (query: string) => void;
+  readonly onRemove: (query: string) => void;
   readonly onClear: () => void;
 }) {
   const theme = useTheme();
@@ -31,23 +32,35 @@ export function ThreadSearchRecents(props: {
     >
       <ScrollViewContent layout={{ paddingTop: (ios ? insets.top : 0) + 8, paddingBottom: 24 }}>
         {props.searches.map((query) => (
-          <Pressable key={query} onPress={() => props.onSelect(query)}>
-            <View
+          <View key={query} layout={{ flexDirection: "row", alignItems: "stretch" }}>
+            <Pressable onPress={() => props.onSelect(query)} layout={{ flex: 1 }}>
+              <View
+                layout={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 12,
+                  minHeight: 38,
+                  paddingLeft: horizontalPadding,
+                }}
+              >
+                <Text fontSize={16} color={color} numberOfLines={1} layout={{ flex: 1 }}>
+                  {query}
+                </Text>
+                {ios ? <Icon name="arrow.up.left" size={14} color={color} opacity={0.6} /> : null}
+              </View>
+            </Pressable>
+            <Pressable
+              accessibilityTitle={m(msg`Remove ${{ name: query }}`)}
+              onPress={() => props.onRemove(query)}
               layout={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 12,
-                minHeight: 38,
-                paddingLeft: horizontalPadding,
+                justifyContent: "center",
+                paddingLeft: 14,
                 paddingRight: horizontalPadding,
               }}
             >
-              <Text fontSize={16} color={color} numberOfLines={1} layout={{ flex: 1 }}>
-                {query}
-              </Text>
-              {ios ? <Icon name="arrow.up.left" size={14} color={color} opacity={0.6} /> : null}
-            </View>
-          </Pressable>
+              <Icon name="xmark" size={ios ? 12 : 16} color={color} opacity={0.6} />
+            </Pressable>
+          </View>
         ))}
         <View
           layout={{

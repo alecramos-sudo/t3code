@@ -59,6 +59,7 @@ async function openSearchApp(
     results: screen.getByRole("listbox", { name: "Thread search results" }),
     recent: screen.getByRole("listbox", { name: "Recent searches" }),
     clearHistory: screen.getByRole("button", { name: "Clear search history" }),
+    removeRecent: (query: string) => screen.getByRole("button", { name: `Remove ${query}` }),
     clearSearch: screen.getByRole("button", { name: "Clear thread search" }),
   };
 }
@@ -121,22 +122,67 @@ it("reopens and clears recent searches", async () => {
   await userEvent.fill(search, "no matching thread");
   await userEvent.keyboard("{Escape}");
   await expect.element(search).toHaveValue("");
+  await expect.element(search).not.toHaveFocus();
+  await expect.element(recent).not.toBeInTheDocument();
+  await search.click();
   await expect.element(recent.getByRole("option", { name: "no matching thread" })).toBeVisible();
   await saved.click();
   await expect.element(search).toHaveValue("search-");
   await expect.element(search).toHaveFocus();
   await expect.element(results.getByRole("option")).toHaveLength(2);
   await clearSearch.click();
+  await expect.element(search).not.toHaveFocus();
+  await expect.element(recent).not.toBeInTheDocument();
+  await search.click();
   await expect.element(saved).toHaveLength(1);
   await userEvent.keyboard("{ArrowDown}{Enter}");
   await expect.element(search).toHaveValue("search-");
-  await userEvent.keyboard("{Escape}{Escape}");
+  await userEvent.keyboard("{Escape}");
   await expect.element(recent).not.toBeInTheDocument();
   await search.click();
   await clearHistory.click();
   await expect.element(search).toHaveFocus();
   await expect.element(search).toHaveValue("");
   await expect.element(recent).not.toBeInTheDocument();
+});
+
+it("leaves search from the clear button by mouse and keyboard", async () => {
+  const { app, search, recent, clearSearch } = await openSearchApp(["search-"]);
+  await using _app = app;
+  await search.click();
+  await expect.element(recent).toBeVisible();
+  await clearSearch.click();
+  await expect.element(recent).not.toBeInTheDocument();
+  await expect.element(clearSearch).not.toBeInTheDocument();
+  for (const key of ["{Enter}", "{Escape}"]) {
+    (document.activeElement as HTMLElement | null)?.blur();
+    await search.click();
+    await userEvent.fill(search, "search-");
+    await userEvent.keyboard("{Tab}");
+    await expect.element(clearSearch).toHaveFocus();
+    await userEvent.keyboard(key);
+    await expect.element(search).toHaveFocus();
+    await expect.element(search).toHaveValue("");
+    await expect.element(recent).not.toBeInTheDocument();
+  }
+});
+
+it("removes one recent search and keeps the rest open", async () => {
+  const { app, search, recent, removeRecent } = await openSearchApp(["third", "second", "first"]);
+  await using _app = app;
+  await search.click();
+  await expect.element(recent.getByRole("option")).toHaveLength(3);
+  await recent.getByRole("option", { name: "second" }).hover();
+  await removeRecent("second").click();
+  await expect.element(recent.getByRole("option", { name: "second" })).not.toBeInTheDocument();
+  await expect.element(recent.getByRole("option")).toHaveLength(2);
+  await expect.element(search).toHaveFocus();
+  await expect.element(search).toHaveValue("");
+  await userEvent.keyboard("{ArrowDown}{Delete}");
+  await expect.element(recent.getByRole("option")).toHaveLength(1);
+  await userEvent.keyboard("{Delete}");
+  await expect.element(recent).not.toBeInTheDocument();
+  expect(useSearchQueryHistoryStore.getState().queries).toEqual([]);
 });
 
 it("shares recent searches across tabs and keeps them for the session when storage is full", async () => {
@@ -148,6 +194,7 @@ it("shares recent searches across tabs and keeps them for the session when stora
   );
   await userEvent.fill(search, "current tab");
   await userEvent.keyboard("{Escape}");
+  await search.click();
   await expect.element(recent.getByRole("option", { name: "other tab" })).toBeVisible();
   localStorage.removeItem(storageKey);
   window.dispatchEvent(new StorageEvent("storage", { key: storageKey, storageArea: localStorage }));
@@ -170,6 +217,7 @@ it("shares recent searches across tabs and keeps them for the session when stora
   await userEvent.fill(search, "session only");
   await userEvent.keyboard("{Escape}");
   await expect.element(search).toHaveValue("");
+  await search.click();
   await expect.element(recent.getByRole("option", { name: "search-" })).toBeVisible();
   await expect.element(recent.getByRole("option", { name: "session only" })).toBeVisible();
   await clearHistory.click();

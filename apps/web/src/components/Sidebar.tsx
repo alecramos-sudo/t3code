@@ -290,6 +290,7 @@ import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import {
   activeSearchResultIndex,
   createSearchHighlight,
+  SIDEBAR_LIST_SWAP_CLASS,
   SidebarRecentSearches,
   SidebarThreadSearchResults,
 } from "./sidebar/SidebarSearchResults";
@@ -1141,6 +1142,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const clearSearchHistoryRef = useRef<HTMLButtonElement>(null);
   const projectScopeTriggerRef = useRef<HTMLButtonElement>(null);
   const [searchFocused, setSearchFocused] = useState(false);
+  // The thread list fades in when search gives it back, not when the app loads.
+  const [hasOpenedSearch, setHasOpenedSearch] = useState(false);
   const [threadSearchQuery, setThreadSearchQuery] = useState("");
   const recentSearches = useSearchQueryHistoryStore((state) => state.queries);
   const [searchHighlight] = useState(createSearchHighlight);
@@ -1777,9 +1780,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setThreadSearchQuery(query);
     searchHighlight.setState({ key: null, isKeyboard: false, scrollIntoView: true });
   };
-  const clearThreadSearch = () => {
+  const leaveThreadSearch = (keepFocus = false) => {
     useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
     changeThreadSearch("");
+    if (keepFocus) threadSearchInputRef.current?.focus();
+    else threadSearchInputRef.current?.blur();
+    // After the focus call, which opens recent searches again.
+    setSearchFocused(false);
+  };
+  const removeRecentSearch = (query: string) => {
+    useSearchQueryHistoryStore.getState().forget(query);
   };
   const selectThreadSearchResult = useStableCallback((thread: EnvironmentThreadShell) => {
     useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
@@ -1797,8 +1807,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (event.key === "Escape" && !showThreadList) {
       event.preventDefault();
       event.stopPropagation();
-      if (isSearchingThreads) clearThreadSearch();
-      else event.currentTarget.blur();
+      leaveThreadSearch();
       return;
     }
     const count = searchResultKeys.length;
@@ -1808,6 +1817,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return;
     }
     const activeIndex = readActiveSearchResultIndex();
+    if (
+      showRecentSearches &&
+      (event.key === "Delete" || event.key === "Backspace") &&
+      activeIndex >= 0 &&
+      searchHighlight.getState().isKeyboard
+    ) {
+      event.preventDefault();
+      const neighbor = recentSearches[activeIndex + 1] ?? recentSearches[activeIndex - 1] ?? null;
+      removeRecentSearch(recentSearches[activeIndex]!);
+      searchHighlight.setState({ key: neighbor });
+      return;
+    }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
@@ -3843,12 +3864,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchInputRef={threadSearchInputRef}
               searchQuery={threadSearchQuery}
               onSearchQueryChange={changeThreadSearch}
-              onSearchFocus={() => setSearchFocused(true)}
+              onSearchFocus={() => {
+                setSearchFocused(true);
+                setHasOpenedSearch(true);
+              }}
               onSearchKeyDown={handleThreadSearchKeyDown}
               isSearching={isSearchingThreads}
               searchResultKeys={searchResultKeys}
               searchHighlight={searchHighlight}
-              onClearSearch={clearThreadSearch}
+              isSearchOpen={!showThreadList}
+              onLeaveSearch={leaveThreadSearch}
             />
             {scopedProjectGroups.length > 0 && !showEmptyState ? (
               <div className="mt-1 flex px-2">
@@ -3883,7 +3908,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       >
         <SidebarGroup className="flex-1" role="presentation">
           {showRecentSearches ? (
-            <>
+            <div className={SIDEBAR_LIST_SWAP_CLASS}>
               <SidebarRecentSearches
                 queries={recentSearches}
                 highlight={searchHighlight}
@@ -3892,6 +3917,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   changeThreadSearch(query);
                   threadSearchInputRef.current?.focus();
                 }}
+                onRemove={removeRecentSearch}
               />
               <div className="mt-2 pl-0.5">
                 <Button
@@ -3912,7 +3938,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   <span className="text-xs font-normal opacity-75">{gt`Clear search history`}</span>
                 </Button>
               </div>
-            </>
+            </div>
           ) : null}
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
@@ -4040,6 +4066,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   role="presentation"
                   className={cn(
                     "relative flex flex-col gap-px",
+                    hasOpenedSearch && SIDEBAR_LIST_SWAP_CLASS,
                     sidebarListItems.length > 0 && "flex-1",
                     actionSweep !== null && "**:pointer-events-none",
                     // Projected rows (two boundary labels, two hints) extend the scroll range; a range that

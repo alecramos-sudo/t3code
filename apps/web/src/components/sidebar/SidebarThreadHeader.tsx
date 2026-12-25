@@ -36,7 +36,9 @@ export interface SidebarThreadHeaderProps {
   isSearching: boolean;
   searchResultKeys: ReadonlyArray<string>;
   searchHighlight: SearchHighlight;
-  onClearSearch: () => void;
+  /** Whether results or recent searches have replaced the thread list. */
+  isSearchOpen: boolean;
+  onLeaveSearch: (keepFocus: boolean) => void;
 }
 
 export function SidebarThreadHeader({
@@ -55,7 +57,8 @@ export function SidebarThreadHeader({
   isSearching,
   searchResultKeys,
   searchHighlight,
-  onClearSearch,
+  isSearchOpen,
+  onLeaveSearch,
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
   const newThreadLabel = newThreadShortcutLabel
@@ -76,17 +79,23 @@ export function SidebarThreadHeader({
           resultKeys={searchResultKeys}
           highlight={searchHighlight}
         />
-        {isSearching ? (
+        {isSearchOpen ? (
           <Button
             type="button"
             size="icon-micro"
             variant="ghost-muted"
             className="shrink-0"
             aria-label={gt`Clear thread search`}
-            onClick={() => {
-              onClearSearch();
-              searchInputRef.current?.focus();
+            // Keeps focus in the field, so leaving does not drop it with this button.
+            onPointerDown={(event) => event.preventDefault()}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape") return;
+              event.preventDefault();
+              event.stopPropagation();
+              onLeaveSearch(true);
             }}
+            // Leaving unmounts this button; keyboard clicks (detail 0) keep focus in the header.
+            onClick={(event) => onLeaveSearch(event.detail === 0)}
           >
             <XIcon className="size-3" />
           </Button>
