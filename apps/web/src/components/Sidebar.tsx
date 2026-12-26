@@ -3927,6 +3927,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 setSearchFocused(false);
                 clearSearchHighlight();
               }}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return;
+                event.preventDefault();
+                event.stopPropagation();
+                leaveThreadSearch(true);
+              }}
             >
               <SidebarRecentSearches
                 queries={recentSearches}

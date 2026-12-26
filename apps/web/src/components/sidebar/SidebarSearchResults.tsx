@@ -108,7 +108,7 @@ export function SidebarRecentSearches(props: {
                 // The remove button takes its place, or sits beside it where nothing hovers.
                 activeIndex === index
                   ? "not-any-pointer-coarse:opacity-0"
-                  : "opacity-60 not-any-pointer-coarse:group-hover/recent-search:opacity-0",
+                  : "opacity-60 not-any-pointer-coarse:group-focus-within/recent-search:opacity-0 not-any-pointer-coarse:group-hover/recent-search:opacity-0",
               )}
             />
           </SidebarMenuButton>
@@ -116,7 +116,8 @@ export function SidebarRecentSearches(props: {
             className={cn(
               // Clips the button's 44px touch target, which would cover the rows above and below.
               "pointer-events-none absolute inset-y-0 end-0 flex items-center overflow-clip ps-2 pe-1 any-pointer-coarse:opacity-100",
-              activeIndex !== index && "opacity-0 group-hover/recent-search:opacity-100",
+              activeIndex !== index &&
+                "opacity-0 group-focus-within/recent-search:opacity-100 group-hover/recent-search:opacity-100",
             )}
           >
             <Button

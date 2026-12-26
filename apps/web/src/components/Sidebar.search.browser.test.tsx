@@ -192,7 +192,21 @@ it("removes one recent search and keeps the rest open", async () => {
   await expect.element(search).toHaveFocus();
   await expect.element(search).toHaveValue("");
   // Screen readers can focus the button itself.
-  (removeRecent("first").element() as HTMLElement).focus();
+  const focusRemoveFirst = async () => {
+    const button = removeRecent("first").element() as HTMLElement;
+    button.focus();
+    // Reopening fades the list in from fully transparent.
+    await vi.waitFor(() => {
+      expect(button.checkVisibility({ opacityProperty: true })).toBe(true);
+    });
+  };
+  await focusRemoveFirst();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(search).toHaveFocus();
+  await expect.element(recent).not.toBeInTheDocument();
+  await search.click();
+  await expect.element(recent).toBeVisible();
+  await focusRemoveFirst();
   await userEvent.keyboard("{Enter}");
   await expect.element(recent.getByRole("option")).toHaveLength(2);
   await expect.element(search).toHaveFocus();
