@@ -114,7 +114,8 @@ export function SidebarRecentSearches(props: {
           </SidebarMenuButton>
           <span
             className={cn(
-              "pointer-events-none absolute inset-y-0 end-1 flex items-center any-pointer-coarse:opacity-100",
+              // Clips the button's 44px touch target, which would cover the rows above and below.
+              "pointer-events-none absolute inset-y-0 end-0 flex items-center overflow-clip ps-2 pe-1 any-pointer-coarse:opacity-100",
               activeIndex !== index && "opacity-0 group-hover/recent-search:opacity-100",
             )}
           >

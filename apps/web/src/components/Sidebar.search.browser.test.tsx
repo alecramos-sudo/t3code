@@ -155,8 +155,6 @@ it("leaves search from the clear button by mouse and keyboard", async () => {
   await expect.element(recent).not.toBeInTheDocument();
   await expect.element(clearSearch).not.toBeInTheDocument();
   for (const key of ["{Enter}", "{Escape}"]) {
-    (document.activeElement as HTMLElement | null)?.blur();
-    await search.click();
     await userEvent.fill(search, "search-");
     await userEvent.keyboard("{Tab}");
     await expect.element(clearSearch).toHaveFocus();
@@ -164,20 +162,40 @@ it("leaves search from the clear button by mouse and keyboard", async () => {
     await expect.element(search).toHaveFocus();
     await expect.element(search).toHaveValue("");
     await expect.element(recent).not.toBeInTheDocument();
+    // The field never lost focus, so nothing but the click can open the list again.
+    await search.click();
+    await expect.element(recent).toBeVisible();
+    await userEvent.keyboard("{Tab}{Enter}");
+    await expect.element(search).toHaveFocus();
+    await expect.element(recent).not.toBeInTheDocument();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect
+      .element(recent.getByRole("option", { name: "search-" }))
+      .toHaveAttribute("aria-selected", "true");
   }
 });
 
 it("removes one recent search and keeps the rest open", async () => {
-  const { app, search, recent, removeRecent } = await openSearchApp(["third", "second", "first"]);
+  const { app, search, recent, removeRecent } = await openSearchApp([
+    "fourth",
+    "third",
+    "second",
+    "first",
+  ]);
   await using _app = app;
   await search.click();
-  await expect.element(recent.getByRole("option")).toHaveLength(3);
+  await expect.element(recent.getByRole("option")).toHaveLength(4);
   await recent.getByRole("option", { name: "second" }).hover();
   await removeRecent("second").click();
   await expect.element(recent.getByRole("option", { name: "second" })).not.toBeInTheDocument();
-  await expect.element(recent.getByRole("option")).toHaveLength(2);
+  await expect.element(recent.getByRole("option")).toHaveLength(3);
   await expect.element(search).toHaveFocus();
   await expect.element(search).toHaveValue("");
+  // Screen readers can focus the button itself.
+  (removeRecent("first").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(recent.getByRole("option")).toHaveLength(2);
+  await expect.element(search).toHaveFocus();
   await userEvent.keyboard("{ArrowDown}{Delete}");
   await expect.element(recent.getByRole("option")).toHaveLength(1);
   await userEvent.keyboard("{Delete}");
@@ -224,13 +242,13 @@ it("shares recent searches across tabs and keeps them for the session when stora
   await expect.element(recent).not.toBeInTheDocument();
 });
 
-it("widens the header icon buttons' touch targets without covering each other", async () => {
+it("widens the sidebar's touch targets without covering each other", async () => {
   const touch = async (enabled: boolean) => {
     await cdp().send("Emulation.setTouchEmulationEnabled", { enabled, maxTouchPoints: 1 });
   };
   await touch(true);
   await using _touch = { [Symbol.asyncDispose]: () => touch(false) };
-  const { app } = await openSearchApp();
+  const { app, search, removeRecent } = await openSearchApp(["second", "first"]);
   await using _app = app;
   const projectsLocator = page.getByRole("combobox", { name: "Projects" });
   await expect.element(projectsLocator).toBeVisible();
@@ -241,4 +259,12 @@ it("widens the header icon buttons' touch targets without covering each other", 
   expect(hit(box.left + box.width / 2, box.bottom + 8)).toBe(newThread);
   const edge = projects.getBoundingClientRect();
   expect(hit(edge.right - 2, edge.top + edge.height / 2)).toBe(projects);
+
+  await search.click();
+  await expect.element(removeRecent("first")).toBeVisible();
+  const remove = removeRecent("first").element();
+  const row = remove.closest("li")!.getBoundingClientRect();
+  const x = remove.getBoundingClientRect().left + remove.getBoundingClientRect().width / 2;
+  expect(hit(x, row.top + 1)).toBe(remove);
+  expect(hit(x, row.bottom - 1)).toBe(remove);
 });
