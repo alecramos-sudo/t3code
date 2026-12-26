@@ -31,12 +31,15 @@ export interface SidebarThreadHeaderProps {
   searchInputRef: RefObject<HTMLInputElement | null>;
   searchQuery: string;
   onSearchQueryChange: (value: string) => void;
-  onSearchFocus: () => void;
+  /** The field was focused, or clicked while it already had focus. */
+  onSearchOpen: () => void;
   onSearchKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
   isSearching: boolean;
   searchResultKeys: ReadonlyArray<string>;
   searchHighlight: SearchHighlight;
-  onClearSearch: () => void;
+  /** Whether results or recent searches have replaced the thread list. */
+  isSearchOpen: boolean;
+  onLeaveSearch: (keepFocus: boolean) => void;
 }
 
 export function SidebarThreadHeader({
@@ -50,12 +53,13 @@ export function SidebarThreadHeader({
   searchInputRef,
   searchQuery,
   onSearchQueryChange,
-  onSearchFocus,
+  onSearchOpen,
   onSearchKeyDown,
   isSearching,
   searchResultKeys,
   searchHighlight,
-  onClearSearch,
+  isSearchOpen,
+  onLeaveSearch,
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
   const newThreadLabel = newThreadShortcutLabel
@@ -70,23 +74,29 @@ export function SidebarThreadHeader({
           inputRef={searchInputRef}
           query={searchQuery}
           onQueryChange={onSearchQueryChange}
-          onFocus={onSearchFocus}
+          onOpen={onSearchOpen}
           onKeyDown={onSearchKeyDown}
           isSearching={isSearching}
           resultKeys={searchResultKeys}
           highlight={searchHighlight}
         />
-        {isSearching ? (
+        {isSearchOpen ? (
           <Button
             type="button"
             size="icon-micro"
             variant="ghost-muted"
             className="shrink-0"
             aria-label={gt`Clear thread search`}
-            onClick={() => {
-              onClearSearch();
-              searchInputRef.current?.focus();
+            // Keeps focus in the field, so leaving does not drop it with this button.
+            onPointerDown={(event) => event.preventDefault()}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape") return;
+              event.preventDefault();
+              event.stopPropagation();
+              onLeaveSearch(true);
             }}
+            // Leaving unmounts this button; keyboard clicks (detail 0) keep focus in the header.
+            onClick={(event) => onLeaveSearch(event.detail === 0)}
           >
             <XIcon className="size-3" />
           </Button>
@@ -128,7 +138,7 @@ function SidebarSearchInput({
   inputRef: RefObject<HTMLInputElement | null>;
   query: string;
   onQueryChange: (value: string) => void;
-  onFocus: () => void;
+  onOpen: () => void;
   onKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
   isSearching: boolean;
   resultKeys: ReadonlyArray<string>;
@@ -147,7 +157,8 @@ function SidebarSearchInput({
       dir={textDirection(props.query) ?? "auto"}
       value={props.query}
       onChange={(event) => props.onQueryChange(event.currentTarget.value)}
-      onFocus={props.onFocus}
+      onFocus={props.onOpen}
+      onClick={props.onOpen}
       onKeyDown={props.onKeyDown}
       placeholder={gt({ context: "search field placeholder" })`Search`}
       aria-label={gt`Search threads`}

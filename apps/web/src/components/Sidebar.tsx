@@ -83,6 +83,7 @@ import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/th
 
 import { ChevronDownIcon, ListFilterIcon, PlusIcon, XIcon } from "lucide-react";
 import {
+  Activity,
   memo,
   useEffect,
   useLayoutEffect,
@@ -90,6 +91,7 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -242,7 +244,7 @@ import {
   restrictCarriedRowsToScrollContent,
 } from "./Sidebar.drag";
 import { SidebarPointerSensor } from "./Sidebar.pointer";
-import { createSidebarListMotion } from "./Sidebar.motion";
+import { createSidebarListMotion, fadeInSidebarList, fadeOutSidebarList } from "./Sidebar.motion";
 import { createSidebarShiftGuard } from "./Sidebar.shiftGuard";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sidebar.snooze";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
@@ -1138,7 +1140,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Hold dropped rows until server placement is confirmed; block another pickup from replacing the hold.
   const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
   const threadSearchInputRef = useRef<HTMLInputElement>(null);
-  const clearSearchHistoryRef = useRef<HTMLButtonElement>(null);
+  const recentSearchesRef = useRef<HTMLDivElement>(null);
+  const searchHeaderRef = useRef<HTMLDivElement>(null);
+  const listSwapRef = useRef<1 | -1 | null>(null);
   const projectScopeTriggerRef = useRef<HTMLButtonElement>(null);
   const [searchFocused, setSearchFocused] = useState(false);
   const [threadSearchQuery, setThreadSearchQuery] = useState("");
@@ -1777,9 +1781,40 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setThreadSearchQuery(query);
     searchHighlight.setState({ key: null, isKeyboard: false, scrollIntoView: true });
   };
-  const clearThreadSearch = () => {
+  // Recent searches drop from the field and go back up into it. Typing swaps lists without motion.
+  const startListSwap = (direction: 1 | -1) => {
+    // Leaving also moves focus, whose blur starts the same swap.
+    if (listSwapRef.current !== null) return;
+    listSwapRef.current = direction;
+    const list = threadListRef.current ?? recentSearchesRef.current ?? searchResultsListRef.current;
+    if (list !== null) fadeOutSidebarList(list, direction);
+  };
+  const openThreadSearch = () => {
+    if (showThreadList && recentSearches.length > 0) startListSwap(1);
+    setSearchFocused(true);
+  };
+  const leaveThreadSearch = (keepFocus = false) => {
+    startListSwap(-1);
     useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
     changeThreadSearch("");
+    if (keepFocus) threadSearchInputRef.current?.focus();
+    else threadSearchInputRef.current?.blur();
+    // After the focus call, which opens recent searches again.
+    setSearchFocused(false);
+  };
+  const handleSearchBlur = (event: ReactFocusEvent) => {
+    const next = event.relatedTarget;
+    if (searchHeaderRef.current?.contains(next) || recentSearchesRef.current?.contains(next)) {
+      return;
+    }
+    if (showRecentSearches) {
+      startListSwap(-1);
+      clearSearchHighlight();
+    }
+    setSearchFocused(false);
+  };
+  const removeRecentSearch = (query: string) => {
+    useSearchQueryHistoryStore.getState().forget(query);
   };
   const selectThreadSearchResult = useStableCallback((thread: EnvironmentThreadShell) => {
     useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
@@ -1797,8 +1832,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (event.key === "Escape" && !showThreadList) {
       event.preventDefault();
       event.stopPropagation();
-      if (isSearchingThreads) clearThreadSearch();
-      else event.currentTarget.blur();
+      leaveThreadSearch();
+      return;
+    }
+    // Leaving by keyboard keeps focus here with recent searches closed.
+    if (event.key === "ArrowDown" && showThreadList && recentSearches.length > 0) {
+      event.preventDefault();
+      openThreadSearch();
+      searchHighlight.setState({ key: recentSearches[0]!, isKeyboard: true, scrollIntoView: true });
       return;
     }
     const count = searchResultKeys.length;
@@ -1808,6 +1849,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return;
     }
     const activeIndex = readActiveSearchResultIndex();
+    if (
+      showRecentSearches &&
+      (event.key === "Delete" || event.key === "Backspace") &&
+      activeIndex >= 0 &&
+      searchHighlight.getState().isKeyboard
+    ) {
+      event.preventDefault();
+      const neighbor = recentSearches[activeIndex + 1] ?? recentSearches[activeIndex - 1] ?? null;
+      removeRecentSearch(recentSearches[activeIndex]!);
+      searchHighlight.setState({ key: neighbor });
+      return;
+    }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
@@ -2637,6 +2690,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settledShelfExpanded,
     showEmptyState,
   ].join(":");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- animates the list a swap just committed
+  useLayoutEffect(() => {
+    const direction = listSwapRef.current;
+    const list = showThreadList
+      ? threadListRef.current
+      : showRecentSearches
+        ? recentSearchesRef.current
+        : null;
+    listSwapRef.current = null;
+    if (direction !== null && list !== null) fadeInSidebarList(list, direction);
+  }, [showThreadList, showRecentSearches]);
   const previousShelfLayoutKeyRef = useRef(shelfLayoutKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records moved rows and updates list motion after each layout-affecting commit
   useLayoutEffect(() => {
@@ -3800,20 +3864,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               : "min-h-[calc(100%+3rem)]"),
         )}
         fixedHeader={
-          <SidebarGroup
-            className="z-[1]"
-            onBlur={(event) => {
-              const next = event.relatedTarget;
-              if (
-                next &&
-                (event.currentTarget.contains(next) || next === clearSearchHistoryRef.current)
-              ) {
-                return;
-              }
-              setSearchFocused(false);
-              if (showRecentSearches) clearSearchHighlight();
-            }}
-          >
+          <SidebarGroup ref={searchHeaderRef} className="z-[1]" onBlur={handleSearchBlur}>
             <SidebarThreadHeader
               hasProjects={projects.length > 0 || excludedIds.length > 0}
               projectScope={
@@ -3842,13 +3893,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               showNewThreadInProjectHint={!canReuseCurrentProject}
               searchInputRef={threadSearchInputRef}
               searchQuery={threadSearchQuery}
-              onSearchQueryChange={changeThreadSearch}
-              onSearchFocus={() => setSearchFocused(true)}
+              onSearchQueryChange={(query) => {
+                setSearchFocused(true);
+                changeThreadSearch(query);
+              }}
+              onSearchOpen={openThreadSearch}
               onSearchKeyDown={handleThreadSearchKeyDown}
               isSearching={isSearchingThreads}
               searchResultKeys={searchResultKeys}
               searchHighlight={searchHighlight}
-              onClearSearch={clearThreadSearch}
+              isSearchOpen={!showThreadList}
+              onLeaveSearch={leaveThreadSearch}
             />
             {scopedProjectGroups.length > 0 && !showEmptyState ? (
               <div className="mt-1 flex px-2">
@@ -3883,7 +3938,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       >
         <SidebarGroup className="flex-1" role="presentation">
           {showRecentSearches ? (
-            <>
+            <div
+              ref={recentSearchesRef}
+              onBlur={handleSearchBlur}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return;
+                event.preventDefault();
+                event.stopPropagation();
+                leaveThreadSearch(true);
+              }}
+            >
               <SidebarRecentSearches
                 queries={recentSearches}
                 highlight={searchHighlight}
@@ -3892,17 +3956,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   changeThreadSearch(query);
                   threadSearchInputRef.current?.focus();
                 }}
+                onRemove={(query) => {
+                  removeRecentSearch(query);
+                  threadSearchInputRef.current?.focus();
+                }}
               />
               <div className="mt-2 pl-0.5">
                 <Button
-                  ref={clearSearchHistoryRef}
                   size="xs-multiline"
                   variant="ghost-muted"
                   onPointerDown={(event) => event.preventDefault()}
-                  onBlur={() => {
-                    setSearchFocused(false);
-                    clearSearchHighlight();
-                  }}
                   onClick={() => {
                     changeThreadSearch("");
                     useSearchQueryHistoryStore.getState().clear();
@@ -3912,7 +3975,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   <span className="text-xs font-normal opacity-75">{gt`Clear search history`}</span>
                 </Button>
               </div>
-            </>
+            </div>
           ) : null}
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
@@ -4013,7 +4076,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               )}
             </div>
           ) : null}
-          {showThreadList ? (
+          {/* Hidden, not unmounted: mounting every row again is what makes leaving search slow. */}
+          <Activity mode={showThreadList ? "visible" : "hidden"}>
             <DndContext
               sensors={dndSensors}
               autoScroll={isContextDrag ? false : SIDEBAR_AUTO_SCROLL}
@@ -4507,7 +4571,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 </ul>
               </SidebarSortableContext>
             </DndContext>
-          ) : null}
+          </Activity>
         </SidebarGroup>
       </SidebarContent>
       <SidebarChromeFooter isElectron={isElectron} />

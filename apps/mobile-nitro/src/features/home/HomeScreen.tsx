@@ -194,6 +194,7 @@ import {
   ThreadGroupHeader,
 } from "./ThreadListParts.tsx";
 import {
+  forgetThreadSearch,
   rememberActiveThreadSearch,
   rememberThreadSearch,
   setActiveThreadSearch,
@@ -1920,6 +1921,7 @@ function ChatsContent() {
             searches={searchHistory}
             sidebarPane={inSidebar}
             onSelect={searchField.setText}
+            onRemove={forgetThreadSearch}
             onClear={() => void savePreferences({ threadSearchHistory: [] })}
           />
         </View>
