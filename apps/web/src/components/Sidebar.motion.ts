@@ -22,6 +22,92 @@ function progress(animation: Animation) {
     : (animation.effect?.getComputedTiming().progress ?? 0);
 }
 
+/** Copies a row to animate after React removes it, without what makes it findable or usable. */
+function inertClone(node: HTMLElement, deep = true) {
+  const clone = node.cloneNode(deep) as HTMLElement;
+  for (const element of [clone, ...clone.querySelectorAll("*")]) {
+    for (const attribute of Array.from(element.attributes)) {
+      if (
+        (attribute.name === "id" && element.namespaceURI !== "http://www.w3.org/2000/svg") ||
+        attribute.name === "data-thread-item" ||
+        attribute.name === "data-thread-selection-safe" ||
+        attribute.name === "data-testid"
+      ) {
+        element.removeAttribute(attribute.name);
+      }
+    }
+  }
+  clone.setAttribute("aria-hidden", "true");
+  clone.inert = true;
+  return clone;
+}
+
+const LIST_SWAP_TRAVEL = 8;
+
+/**
+ * Call before a commit that puts another list in this one's place. The rows on screen fade out
+ * over the scroll area, so the incoming list never starts from a blank sidebar.
+ */
+export function fadeOutSidebarList(list: HTMLElement, direction: 1 | -1) {
+  const view = list.ownerDocument.defaultView;
+  const scroller = list.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+  const host = scroller?.parentElement;
+  if (!view || !host || view.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const bounds = host.getBoundingClientRect();
+  const listBounds = list.getBoundingClientRect();
+  const ghost = inertClone(list, false);
+  for (const child of list.children) {
+    const box = child.getBoundingClientRect();
+    if (!(child instanceof HTMLElement) || box.height === 0) continue;
+    if (box.bottom <= bounds.top || box.top >= bounds.bottom) continue;
+    const clone = inertClone(child);
+    Object.assign(clone.style, {
+      position: "absolute",
+      top: `${box.top - bounds.top}px`,
+      left: `${box.left - listBounds.left}px`,
+      width: `${box.width}px`,
+      height: `${box.height}px`,
+      margin: "0",
+      contentVisibility: "visible",
+    });
+    ghost.append(clone);
+  }
+  Object.assign(ghost.style, {
+    position: "absolute",
+    top: "0",
+    left: `${listBounds.left - bounds.left}px`,
+    width: `${listBounds.width}px`,
+    height: "100%",
+    pointerEvents: "none",
+  });
+  const opacity = view.getComputedStyle(list).opacity;
+  host.append(ghost);
+  const animation = ghost.animate(
+    [
+      { opacity, transform: "translateY(0px)" },
+      { opacity: 0, transform: `translateY(${direction * LIST_SWAP_TRAVEL}px)` },
+    ],
+    // Both lists fill the same space, so the old text clears before the new text is readable.
+    { ...motionTiming, duration: 90 },
+  );
+  const remove = () => ghost.remove();
+  animation.addEventListener("finish", remove, { once: true });
+  animation.addEventListener("cancel", remove, { once: true });
+}
+
+/** Brings in the list that replaced the one `fadeOutSidebarList` took away. */
+export function fadeInSidebarList(list: HTMLElement, direction: 1 | -1) {
+  const view = list.ownerDocument.defaultView;
+  if (!view || view.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  list.animate(
+    [
+      { opacity: 0, transform: `translateY(${-direction * LIST_SWAP_TRAVEL}px)` },
+      { opacity: 1, transform: "translateY(0px)" },
+    ],
+    motionTiming,
+  );
+}
+
 /** Position the list so all direct children's offsetTop share an origin. */
 export function createSidebarListMotion(parent: HTMLUListElement) {
   let positions: Map<HTMLElement, RowPosition> | null = null;
@@ -76,21 +162,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
   };
   const fadeOut = (node: HTMLElement, position: RowPosition, travel: number, shift: number) => {
     if (position.height === 0) return;
-    const clone = node.cloneNode(true) as HTMLElement;
-    for (const element of [clone, ...clone.querySelectorAll("*")]) {
-      for (const attribute of Array.from(element.attributes)) {
-        if (
-          (attribute.name === "id" && element.namespaceURI !== "http://www.w3.org/2000/svg") ||
-          attribute.name === "data-thread-item" ||
-          attribute.name === "data-thread-selection-safe" ||
-          attribute.name === "data-testid"
-        ) {
-          element.removeAttribute(attribute.name);
-        }
-      }
-    }
-    clone.setAttribute("aria-hidden", "true");
-    clone.inert = true;
+    const clone = inertClone(node);
     Object.assign(clone.style, {
       position: "absolute",
       top: `${position.top + remainingOffset(node) + shift}px`,

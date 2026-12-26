@@ -149,10 +149,14 @@ it("reopens and clears recent searches", async () => {
 it("leaves search from the clear button by mouse and keyboard", async () => {
   const { app, search, recent, clearSearch } = await openSearchApp(["search-"]);
   await using _app = app;
+  const threadRow = document.querySelector("[data-thread-item]") as HTMLElement;
   await search.click();
   await expect.element(recent).toBeVisible();
+  await expect.element(threadRow).not.toBeVisible();
   await clearSearch.click();
   await expect.element(recent).not.toBeInTheDocument();
+  // Mounting every row again here made leaving search wait on the length of the list.
+  await expect.element(threadRow).toBeVisible();
   await expect.element(clearSearch).not.toBeInTheDocument();
   for (const key of ["{Enter}", "{Escape}"]) {
     await userEvent.fill(search, "search-");
@@ -276,6 +280,7 @@ it("widens the sidebar's touch targets without covering each other", async () =>
 
   await search.click();
   await expect.element(removeRecent("first")).toBeVisible();
+  await Promise.all(document.getAnimations().map((animation) => animation.finished));
   const remove = removeRecent("first").element();
   const row = remove.closest("li")!.getBoundingClientRect();
   const x = remove.getBoundingClientRect().left + remove.getBoundingClientRect().width / 2;

@@ -83,6 +83,7 @@ import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/th
 
 import { ChevronDownIcon, ListFilterIcon, PlusIcon, XIcon } from "lucide-react";
 import {
+  Activity,
   memo,
   useEffect,
   useLayoutEffect,
@@ -90,6 +91,7 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -242,7 +244,7 @@ import {
   restrictCarriedRowsToScrollContent,
 } from "./Sidebar.drag";
 import { SidebarPointerSensor } from "./Sidebar.pointer";
-import { createSidebarListMotion } from "./Sidebar.motion";
+import { createSidebarListMotion, fadeInSidebarList, fadeOutSidebarList } from "./Sidebar.motion";
 import { createSidebarShiftGuard } from "./Sidebar.shiftGuard";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sidebar.snooze";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
@@ -290,7 +292,6 @@ import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import {
   activeSearchResultIndex,
   createSearchHighlight,
-  SIDEBAR_LIST_SWAP_CLASS,
   SidebarRecentSearches,
   SidebarThreadSearchResults,
 } from "./sidebar/SidebarSearchResults";
@@ -1140,10 +1141,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
   const threadSearchInputRef = useRef<HTMLInputElement>(null);
   const recentSearchesRef = useRef<HTMLDivElement>(null);
+  const searchHeaderRef = useRef<HTMLDivElement>(null);
+  const listSwapRef = useRef<1 | -1 | null>(null);
   const projectScopeTriggerRef = useRef<HTMLButtonElement>(null);
   const [searchFocused, setSearchFocused] = useState(false);
-  // The thread list fades in when search gives it back, not when the app loads.
-  const [hasOpenedSearch, setHasOpenedSearch] = useState(false);
   const [threadSearchQuery, setThreadSearchQuery] = useState("");
   const recentSearches = useSearchQueryHistoryStore((state) => state.queries);
   const [searchHighlight] = useState(createSearchHighlight);
@@ -1780,16 +1781,36 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setThreadSearchQuery(query);
     searchHighlight.setState({ key: null, isKeyboard: false, scrollIntoView: true });
   };
+  // Recent searches drop from the field and go back up into it. Typing swaps lists without motion.
+  const startListSwap = (direction: 1 | -1) => {
+    // Leaving also moves focus, whose blur starts the same swap.
+    if (listSwapRef.current !== null) return;
+    listSwapRef.current = direction;
+    const list = threadListRef.current ?? recentSearchesRef.current ?? searchResultsListRef.current;
+    if (list !== null) fadeOutSidebarList(list, direction);
+  };
   const openThreadSearch = () => {
+    if (showThreadList && recentSearches.length > 0) startListSwap(1);
     setSearchFocused(true);
-    setHasOpenedSearch(true);
   };
   const leaveThreadSearch = (keepFocus = false) => {
+    startListSwap(-1);
     useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
     changeThreadSearch("");
     if (keepFocus) threadSearchInputRef.current?.focus();
     else threadSearchInputRef.current?.blur();
     // After the focus call, which opens recent searches again.
+    setSearchFocused(false);
+  };
+  const handleSearchBlur = (event: ReactFocusEvent) => {
+    const next = event.relatedTarget;
+    if (searchHeaderRef.current?.contains(next) || recentSearchesRef.current?.contains(next)) {
+      return;
+    }
+    if (showRecentSearches) {
+      startListSwap(-1);
+      clearSearchHighlight();
+    }
     setSearchFocused(false);
   };
   const removeRecentSearch = (query: string) => {
@@ -2669,6 +2690,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settledShelfExpanded,
     showEmptyState,
   ].join(":");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- animates the list a swap just committed
+  useLayoutEffect(() => {
+    const direction = listSwapRef.current;
+    const list = showThreadList
+      ? threadListRef.current
+      : showRecentSearches
+        ? recentSearchesRef.current
+        : null;
+    listSwapRef.current = null;
+    if (direction !== null && list !== null) fadeInSidebarList(list, direction);
+  }, [showThreadList, showRecentSearches]);
   const previousShelfLayoutKeyRef = useRef(shelfLayoutKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records moved rows and updates list motion after each layout-affecting commit
   useLayoutEffect(() => {
@@ -3832,20 +3864,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               : "min-h-[calc(100%+3rem)]"),
         )}
         fixedHeader={
-          <SidebarGroup
-            className="z-[1]"
-            onBlur={(event) => {
-              const next = event.relatedTarget;
-              if (
-                next &&
-                (event.currentTarget.contains(next) || recentSearchesRef.current?.contains(next))
-              ) {
-                return;
-              }
-              setSearchFocused(false);
-              if (showRecentSearches) clearSearchHighlight();
-            }}
-          >
+          <SidebarGroup ref={searchHeaderRef} className="z-[1]" onBlur={handleSearchBlur}>
             <SidebarThreadHeader
               hasProjects={projects.length > 0 || excludedIds.length > 0}
               projectScope={
@@ -3875,7 +3894,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchInputRef={threadSearchInputRef}
               searchQuery={threadSearchQuery}
               onSearchQueryChange={(query) => {
-                openThreadSearch();
+                setSearchFocused(true);
                 changeThreadSearch(query);
               }}
               onSearchOpen={openThreadSearch}
@@ -3921,12 +3940,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {showRecentSearches ? (
             <div
               ref={recentSearchesRef}
-              className={SIDEBAR_LIST_SWAP_CLASS}
-              onBlur={(event) => {
-                if (event.currentTarget.contains(event.relatedTarget)) return;
-                setSearchFocused(false);
-                clearSearchHighlight();
-              }}
+              onBlur={handleSearchBlur}
               onKeyDown={(event) => {
                 if (event.key !== "Escape") return;
                 event.preventDefault();
@@ -4062,7 +4076,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               )}
             </div>
           ) : null}
-          {showThreadList ? (
+          {/* Hidden, not unmounted: mounting every row again is what makes leaving search slow. */}
+          <Activity mode={showThreadList ? "visible" : "hidden"}>
             <DndContext
               sensors={dndSensors}
               autoScroll={isContextDrag ? false : SIDEBAR_AUTO_SCROLL}
@@ -4089,7 +4104,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   role="presentation"
                   className={cn(
                     "relative flex flex-col gap-px",
-                    hasOpenedSearch && SIDEBAR_LIST_SWAP_CLASS,
                     sidebarListItems.length > 0 && "flex-1",
                     actionSweep !== null && "**:pointer-events-none",
                     // Projected rows (two boundary labels, two hints) extend the scroll range; a range that
@@ -4557,7 +4571,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 </ul>
               </SidebarSortableContext>
             </DndContext>
-          ) : null}
+          </Activity>
         </SidebarGroup>
       </SidebarContent>
       <SidebarChromeFooter isElectron={isElectron} />

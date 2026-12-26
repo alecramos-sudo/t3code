@@ -38,10 +38,6 @@ export const activeSearchResultIndex = (
 
 export const searchResultElementId = (index: number) => `sidebar-thread-search-result-${index}`;
 
-/** Fades in a list that takes the place of another one in the sidebar. */
-export const SIDEBAR_LIST_SWAP_CLASS =
-  "transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none";
-
 const scrollRecentSearchIntoView = (node: HTMLElement | null) => {
   node?.scrollIntoView({ block: "nearest" });
 };
@@ -104,7 +100,7 @@ export function SidebarRecentSearches(props: {
             <ArrowUpLeftIcon
               aria-hidden
               className={cn(
-                "size-3.5 any-pointer-coarse:me-6 rtl:-scale-x-100",
+                "size-3.5 transition-opacity motion-reduce:transition-none any-pointer-coarse:me-6 rtl:-scale-x-100",
                 // The remove button takes its place, or sits beside it where nothing hovers.
                 activeIndex === index
                   ? "not-any-pointer-coarse:opacity-0"
@@ -115,7 +111,7 @@ export function SidebarRecentSearches(props: {
           <span
             className={cn(
               // Clips the button's 44px touch target, which would cover the rows above and below.
-              "pointer-events-none absolute inset-y-0 end-0 flex items-center overflow-clip ps-2 pe-1 any-pointer-coarse:opacity-100",
+              "pointer-events-none absolute inset-y-0 end-0 flex items-center overflow-clip ps-2 pe-1 transition-opacity motion-reduce:transition-none any-pointer-coarse:opacity-100",
               activeIndex !== index &&
                 "opacity-0 group-focus-within/recent-search:opacity-100 group-hover/recent-search:opacity-100",
             )}
@@ -178,7 +174,7 @@ export function SidebarThreadSearchResults({
       id="sidebar-thread-search-results"
       role="listbox"
       aria-label={gt`Thread search results`}
-      className={cn("flex flex-col gap-px", SIDEBAR_LIST_SWAP_CLASS)}
+      className="flex flex-col gap-px"
     >
       {props.results.map((thread, index) => {
         const threadKey = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
