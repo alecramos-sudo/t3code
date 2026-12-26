@@ -99,13 +99,21 @@ export function fadeOutSidebarList(list: HTMLElement, direction: 1 | -1) {
 export function fadeInSidebarList(list: HTMLElement, direction: 1 | -1) {
   const view = list.ownerDocument.defaultView;
   if (!view || view.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  list.animate(
+  const offset = -direction * LIST_SWAP_TRAVEL;
+  const animation = list.animate(
     [
-      { opacity: 0, transform: `translateY(${-direction * LIST_SWAP_TRAVEL}px)` },
+      { opacity: 0, transform: `translateY(${offset}px)` },
       { opacity: 1, transform: "translateY(0px)" },
     ],
     motionTiming,
   );
+  const scroller = list.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+  if (scroller === null || offset <= 0) return;
+  // The open thread scrolls into view mid-slide; without this it ends up cut off by the offset.
+  scroller.style.scrollPaddingTop = `${offset}px`;
+  const reset = () => scroller.style.removeProperty("scroll-padding-top");
+  animation.addEventListener("finish", reset, { once: true });
+  animation.addEventListener("cancel", reset, { once: true });
 }
 
 /** Position the list so all direct children's offsetTop share an origin. */
